@@ -30,8 +30,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingStartAfterOverlay = OverlayPermissionStartState.restore(savedInstanceState)
         buildScreen()
         showFirstLaunchExplanationIfNeeded()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        OverlayPermissionStartState.save(outState, pendingStartAfterOverlay)
     }
 
     override fun onResume() {
