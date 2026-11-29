@@ -5,6 +5,7 @@ Personal-use Android floating assistant prototype, implemented with Kotlin.
 ## Approved experience
 
 - First launch explains the display-over-other-apps permission before opening Android settings.
+- If the user explicitly starts the assistant and Android recreates the launcher activity while overlay settings are open, the pending in-flight request is restored from saved instance state. This transient UI state is not persisted as service consent; the app re-checks overlay permission on return and still requires the explicit start flow.
 - The user explicitly starts and stops the floating foreground service. An explicit start records the user's opt-in; Android may restore the sticky foreground service after ordinary process death only while that opt-in and overlay permission remain valid. The stop action clears the opt-in. The app does not auto-start at boot or bypass Android force-stop behavior.
 - The compact launcher is draggable.
 - One tap on the compact launcher expands the character placeholder; a single tap on the expanded character does not collapse it.
