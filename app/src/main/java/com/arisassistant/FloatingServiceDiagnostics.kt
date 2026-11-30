@@ -20,6 +20,7 @@ internal enum class FloatingServiceDiagnosticEvent(val label: String) {
     OVERLAY_PERMISSION_REVOKED("화면 위 표시 권한 회수"),
     FOREGROUND_START_FAILED("Foreground Service 시작 실패"),
     CONSENT_PERSIST_FAILED("실행 동의 저장 실패"),
+    CONSENT_CLEAR_FAILED("실행 동의 해제 저장 실패"),
     ENCRYPTED_STORE_OPEN_FAILED("암호화 대화 저장소 열기 실패"),
     OVERLAY_ATTACHED("플로팅 창 표시 완료"),
     OVERLAY_ATTACH_FAILED("플로팅 창 생성 실패"),
