@@ -61,10 +61,10 @@ class FloatingAssistantService : Service() {
         fun isUserEnabled(context: Context): Boolean =
             FloatingServiceConsentStore(context).isEnabled()
 
-        fun requestStop(context: Context) {
+        fun requestStop(context: Context): Boolean {
             val diagnostics = FloatingServiceDiagnostics(context)
             diagnostics.record(FloatingServiceDiagnosticEvent.USER_STOP_REQUESTED)
-            clearConsentThenStop(
+            return clearConsentThenStop(
                 clearConsent = { FloatingServiceConsentStore(context).setEnabled(false) },
                 stop = { context.stopService(Intent(context, FloatingAssistantService::class.java)); Unit },
                 recordClearFailure = {
