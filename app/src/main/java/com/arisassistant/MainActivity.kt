@@ -44,12 +44,13 @@ class MainActivity : Activity() {
         super.onResume()
         if (!::status.isInitialized) return
 
+        var consentClearFailed = false
         if (
             !Settings.canDrawOverlays(this) &&
             FloatingAssistantService.isUserEnabled(this)
         ) {
             // Clear the sticky-restart opt-in as well as stopping the service.
-            FloatingAssistantService.requestStop(this)
+            consentClearFailed = !FloatingAssistantService.requestStop(this)
         }
         refreshStatus()
 
@@ -60,6 +61,9 @@ class MainActivity : Activity() {
             } else {
                 status.text = "화면 위 표시 권한이 허용되지 않아 실행하지 않았어요."
             }
+        }
+        if (consentClearFailed) {
+            status.append("\n실행 동의 해제 저장에 실패했어요. 플로팅 종료를 요청했으며 서비스 진단을 확인해 주세요.")
         }
     }
 
@@ -103,9 +107,15 @@ class MainActivity : Activity() {
         val overlay = actionButton("화면 위 표시 권한 설정") { openOverlaySettings() }
         val start = actionButton("아리스 플로팅 실행") { startOverlay() }
         val stop = actionButton("플로팅 종료") {
-            FloatingAssistantService.requestStop(this)
-            status.text = "플로팅 종료를 요청했어요."
+            val consentCleared = FloatingAssistantService.requestStop(this)
             refreshStatus()
+            status.append(
+                if (consentCleared) {
+                    "\n플로팅 종료를 요청했어요."
+                } else {
+                    "\n플로팅 종료를 요청했지만 실행 동의 해제 저장에 실패했어요. 서비스 진단을 확인해 주세요."
+                }
+            )
         }
         val geminiSettings = actionButton("Gemini API 키 설정") {
             startActivity(Intent(this, GeminiSettingsActivity::class.java))
