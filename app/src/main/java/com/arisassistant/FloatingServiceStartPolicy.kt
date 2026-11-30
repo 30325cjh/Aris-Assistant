@@ -69,3 +69,33 @@ internal fun promoteBeforeRejectedStartDiagnostics(
     }
     recordRejection()
 }
+
+/**
+ * Attempt to persist the user's opt-out, request teardown regardless of the
+ * storage result, and report a failed write only after teardown was requested.
+ * A diagnostic failure must never prevent the stop action.
+ */
+internal fun clearConsentThenStop(
+    clearConsent: () -> Boolean,
+    stop: () -> Unit,
+    recordClearFailure: () -> Unit
+): Boolean {
+    val cleared = try {
+        clearConsent()
+    } catch (_: Exception) {
+        false
+    }
+
+    try {
+        stop()
+    } finally {
+        if (!cleared) {
+            try {
+                recordClearFailure()
+            } catch (_: Exception) {
+                // Teardown has already been requested; diagnostics are best effort.
+            }
+        }
+    }
+    return cleared
+}
