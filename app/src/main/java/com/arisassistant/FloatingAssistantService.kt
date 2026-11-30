@@ -62,9 +62,15 @@ class FloatingAssistantService : Service() {
             FloatingServiceConsentStore(context).isEnabled()
 
         fun requestStop(context: Context) {
-            FloatingServiceDiagnostics(context).record(FloatingServiceDiagnosticEvent.USER_STOP_REQUESTED)
-            FloatingServiceConsentStore(context).setEnabled(false)
-            context.stopService(Intent(context, FloatingAssistantService::class.java))
+            val diagnostics = FloatingServiceDiagnostics(context)
+            diagnostics.record(FloatingServiceDiagnosticEvent.USER_STOP_REQUESTED)
+            clearConsentThenStop(
+                clearConsent = { FloatingServiceConsentStore(context).setEnabled(false) },
+                stop = { context.stopService(Intent(context, FloatingAssistantService::class.java)); Unit },
+                recordClearFailure = {
+                    diagnostics.record(FloatingServiceDiagnosticEvent.CONSENT_CLEAR_FAILED)
+                }
+            )
         }
     }
 
@@ -138,8 +144,13 @@ class FloatingAssistantService : Service() {
                 }
             )
 
-            consentStore.setEnabled(false)
-            stopSelfResult(startId)
+            clearConsentThenStop(
+                clearConsent = { consentStore.setEnabled(false) },
+                stop = { stopSelfResult(startId); Unit },
+                recordClearFailure = {
+                    diagnostics.record(FloatingServiceDiagnosticEvent.CONSENT_CLEAR_FAILED)
+                }
+            )
             return START_NOT_STICKY
         }
         val explicitStart = intent?.action == ACTION_START
@@ -227,12 +238,20 @@ class FloatingAssistantService : Service() {
     }
 
     private fun disableAndStop(startId: Int? = null) {
-        consentStore.setEnabled(false)
-        if (startId != null) {
-            stopSelfResult(startId)
-        } else {
-            stopSelf()
-        }
+        clearConsentThenStop(
+            clearConsent = { consentStore.setEnabled(false) },
+            stop = {
+                if (startId != null) {
+                    stopSelfResult(startId)
+                } else {
+                    stopSelf()
+                }
+                Unit
+            },
+            recordClearFailure = {
+                diagnostics.record(FloatingServiceDiagnosticEvent.CONSENT_CLEAR_FAILED)
+            }
+        )
     }
 
     private fun watchOverlayPermission() {
