@@ -42,21 +42,54 @@ internal data class FloatingServiceDiagnosticSnapshot(
     val recoveryAtMillis: Long
 )
 
+/**
+ * Lifecycle preference operations must fail closed instead of crashing a
+ * service callback when the preference store is unavailable or malformed.
+ */
+internal fun readConsentOrDisabled(read: () -> Boolean): Boolean =
+    try {
+        read()
+    } catch (_: Exception) {
+        false
+    }
+
+internal fun writeConsentSafely(write: () -> Boolean): Boolean =
+    try {
+        write()
+    } catch (_: Exception) {
+        false
+    }
+
+/**
+ * Diagnostic persistence is best-effort. A failed commit or storage exception
+ * must never prevent a user-requested stop or another lifecycle cleanup path.
+ */
+internal fun commitDiagnosticSafely(commit: () -> Boolean): Boolean =
+    try {
+        commit()
+    } catch (_: Exception) {
+        false
+    }
+
 internal class FloatingServiceConsentStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
-        Context.MODE_PRIVATE
-    )
+    private val preferences by lazy {
+        context.applicationContext.getSharedPreferences(
+            PREFERENCES_NAME,
+            Context.MODE_PRIVATE
+        )
+    }
 
     fun isEnabled(): Boolean =
-        preferences.getBoolean(KEY_ENABLED_BY_USER, false)
+        readConsentOrDisabled { preferences.getBoolean(KEY_ENABLED_BY_USER, false) }
 
     /**
      * The consent flag is a tiny critical lifecycle value. Use commit() so
      * START_STICKY is not returned before the user's choice reaches disk.
      */
     fun setEnabled(enabled: Boolean): Boolean =
-        preferences.edit().putBoolean(KEY_ENABLED_BY_USER, enabled).commit()
+        writeConsentSafely {
+            preferences.edit().putBoolean(KEY_ENABLED_BY_USER, enabled).commit()
+        }
 
     private companion object {
         const val PREFERENCES_NAME = "aris_overlay"
@@ -65,26 +98,32 @@ internal class FloatingServiceConsentStore(context: Context) {
 }
 
 internal class FloatingServiceDiagnostics(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
-        Context.MODE_PRIVATE
-    )
+    private val preferences by lazy {
+        context.applicationContext.getSharedPreferences(
+            PREFERENCES_NAME,
+            Context.MODE_PRIVATE
+        )
+    }
 
     @Synchronized
     fun record(event: FloatingServiceDiagnosticEvent): Boolean =
-        preferences.edit()
-            .putString(KEY_LAST_EVENT, event.name)
-            .putLong(KEY_LAST_EVENT_AT, System.currentTimeMillis())
-            .commit()
+        commitDiagnosticSafely {
+            preferences.edit()
+                .putString(KEY_LAST_EVENT, event.name)
+                .putLong(KEY_LAST_EVENT_AT, System.currentTimeMillis())
+                .commit()
+        }
 
     @Synchronized
     fun recordRecovery(outcome: StickyRecoveryOutcome): Boolean =
-        preferences.edit()
-            .putString(KEY_RECOVERY_OUTCOME, outcome.name)
-            .putLong(KEY_RECOVERY_AT, System.currentTimeMillis())
-            .commit()
+        commitDiagnosticSafely {
+            preferences.edit()
+                .putString(KEY_RECOVERY_OUTCOME, outcome.name)
+                .putLong(KEY_RECOVERY_AT, System.currentTimeMillis())
+                .commit()
+        }
 
-    fun snapshot(): FloatingServiceDiagnosticSnapshot {
+    fun snapshot(): FloatingServiceDiagnosticSnapshot = try {
         val event = FloatingServiceDiagnosticEvent.entries.firstOrNull {
             it.name == preferences.getString(KEY_LAST_EVENT, null)
         } ?: FloatingServiceDiagnosticEvent.NONE
@@ -92,11 +131,18 @@ internal class FloatingServiceDiagnostics(context: Context) {
             it.name == preferences.getString(KEY_RECOVERY_OUTCOME, null)
         } ?: StickyRecoveryOutcome.NOT_RECORDED
 
-        return FloatingServiceDiagnosticSnapshot(
+        FloatingServiceDiagnosticSnapshot(
             lastEvent = event,
             lastEventAtMillis = preferences.getLong(KEY_LAST_EVENT_AT, 0L),
             recoveryOutcome = recovery,
             recoveryAtMillis = preferences.getLong(KEY_RECOVERY_AT, 0L)
+        )
+    } catch (_: Exception) {
+        FloatingServiceDiagnosticSnapshot(
+            lastEvent = FloatingServiceDiagnosticEvent.NONE,
+            lastEventAtMillis = 0L,
+            recoveryOutcome = StickyRecoveryOutcome.NOT_RECORDED,
+            recoveryAtMillis = 0L
         )
     }
 
