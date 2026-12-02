@@ -878,7 +878,7 @@ class FloatingAssistantService : Service() {
                     outputScroll.post { outputScroll.fullScroll(View.FOCUS_DOWN) }
                 }
             } catch (cancelled: CancellationException) {
-                removeFailedUserTurn(userTurn, storedUserMessage.id, requestConversationId)
+                // The user message is already persisted; keep it when generation is cancelled.
                 if (activeConversationId == requestConversationId && requestGeneration == conversationGeneration) {
                     output.text = renderChatHistory() + "\n\n응답을 중지했어요."
                 }
