@@ -2,8 +2,10 @@ package com.arisassistant.ai
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
@@ -68,7 +70,7 @@ internal class GeminiProvider(
             worker.cancel()
             connectionRef.getAndSet(null)?.disconnect()
         }
-    }
+    }.buffer(Channel.UNLIMITED)
 
     private fun generateReplyBlocking(request: AssistantRequest): AssistantResponse {
         val apiKey = apiKeyStore.read()
