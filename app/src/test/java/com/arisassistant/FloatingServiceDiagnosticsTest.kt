@@ -29,6 +29,25 @@ class FloatingServiceDiagnosticsTest {
     }
 
     @Test
+    fun consentReadFailureFailsClosed() {
+        assertFalse(
+            readConsentOrDisabled {
+                throw IllegalStateException("preferences unavailable")
+            }
+        )
+    }
+
+    @Test
+    fun consentWriteFailureIsReportedWithoutThrowing() {
+        assertFalse(writeConsentSafely { false })
+        assertFalse(
+            writeConsentSafely {
+                throw IllegalStateException("preferences commit failed")
+            }
+        )
+    }
+
+    @Test
     fun diagnosticsPersistAllowlistedLifecycleAndRecoveryValues() {
         val diagnostics = FloatingServiceDiagnostics(context)
 
@@ -40,6 +59,16 @@ class FloatingServiceDiagnosticsTest {
         assertEquals(StickyRecoveryOutcome.RESTORED, snapshot.recoveryOutcome)
         assertTrue(snapshot.lastEventAtMillis > 0L)
         assertTrue(snapshot.recoveryAtMillis > 0L)
+    }
+
+    @Test
+    fun diagnosticWriteFailureIsBestEffortAndDoesNotThrow() {
+        assertFalse(commitDiagnosticSafely { false })
+        assertFalse(
+            commitDiagnosticSafely {
+                throw IllegalStateException("diagnostic storage unavailable")
+            }
+        )
     }
 
     @Test

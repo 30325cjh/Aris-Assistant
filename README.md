@@ -13,7 +13,7 @@ Personal-use Android floating assistant prototype, implemented with Kotlin.
 - A double-tap is committed when the second touch ends; if that touch crosses the drag threshold, it remains a drag and does not toggle chat.
 - Chat stays hidden until the expanded character is double-tapped.
 - The persistent foreground-service notification includes a stop action and opens app settings when tapped.
-- Explicit stop, permission-revocation, and failure paths check the synchronous opt-out write and request service teardown even if storage reports a failure. A failed opt-out write is exposed as a fixed diagnostic event; diagnostic recording is best-effort and never blocks the stop request.
+- Explicit stop, permission-revocation, and failure paths check the synchronous opt-out write and request service teardown even if storage reports a failure. Unreadable consent preferences fail closed as disabled. A failed opt-out write is exposed as a fixed diagnostic event; diagnostic commits and reads are best-effort and never block service teardown.
 - Overlay permission is checked again when the app resumes, when a sticky service restart is received, and before overlay interactions. Revocation clears the user-enabled flag and removes the overlay. On Android 11+, the launcher is clamped to the safe area formed by system-bar and display-cutout insets; Android 8-10 use the legacy display-metrics fallback.
 - The in-app service diagnostics screen reports the current app-owned service state, overlay/notification permission state, the persisted user opt-in, and the latest allowlisted lifecycle/recovery result. It stores only fixed event codes and timestamps; it never records chat text, saved memories, API keys, or action payloads.
 - Every accepted foreground-service start calls `startForeground()` before synchronous user-consent persistence or database/WindowManager work, so a slow or failed preference write cannot skip Android's foreground-start deadline. If consent persistence fails, the service stops without attaching the overlay. Explicit stop commits the opt-out before teardown.
@@ -29,19 +29,19 @@ Saved memories are never extracted automatically. The user must add, edit, or de
 
 Remaining approved features:
 - A real Live2D `CharacterRenderer` implementation and rigged upper-body model (requires verified SDK/runtime compatibility, appropriate rights, and layered model assets).
-- Streaming responses and optional user-managed speech input/output with audio-synchronized lip movement.
+- Optional user-managed speech input/output with audio-synchronized lip movement.
 - Validated emotion directives connected to the renderer and allowlisted Android app/search/settings actions with confirmation for consequential actions.
 
 The existing Unity AssetBundle picker is retained only as an experimental import path. Choosing a .unity3d file stores its document URI; it does not load or render the bundle.
 
 
-## AI provider contract (M3 groundwork)
+## AI provider contract (M3 text-chat implementation)
 
-`AssistantProvider` remains the provider-neutral boundary. `GeminiProvider` now implements a non-streaming text request to Google's `generateContent` REST endpoint, using the documented `x-goog-api-key` header and the `gemini-3.8-flash` model. Requests are made on an IO dispatcher, use bounded input/history and response sizes, and map HTTP failures to user-safe messages. The prompt explicitly tells the model it cannot execute Android actions.
+`AssistantProvider` remains the provider-neutral boundary. `GeminiProvider` implements text generation and incremental REST streaming through `streamGenerateContent?alt=sse`, using the documented `x-goog-api-key` header and the `gemini-3.8-flash` model. `AssistantProvider.streamReply` emits ordered text deltas; providers without native streaming retain a single-response fallback. The floating chat renders partial text and exposes an explicit stop button. Closing chat, clearing/replacing the conversation, or destroying the service cancels the active stream and disconnects its HTTP connection. Cancelling keeps the already-sent user message in history; an incomplete assistant response is not persisted. Requests use bounded input/history and bounded SSE response/line sizes, and map HTTP failures to user-safe messages. The prompt explicitly tells the model it cannot execute Android actions.
 
 `GeminiApiKeyStore` encrypts the user-supplied key with an AES-GCM key held by Android Keystore. Only the IV and ciphertext are stored in private app preferences; the key is never bundled in source, BuildConfig, or the repository. The app has a settings screen to save or delete it. A mobile app cannot make a user-owned API key completely secret from a rooted or instrumented device, so the settings screen warns users to restrict the key at Google.
 
-This is the first connected text-chat slice, not the complete assistant: responses are not streamed, and Android action execution is not present. Conversation history is persisted locally in SQLite and restored when the floating chat opens. Explicitly saved memories remain user-managed; they are added to Gemini requests only when the separate opt-in setting is enabled. Device actions remain outside the provider response contract and must later use a separate allowlisted executor.
+This is the first connected text-chat slice, not the complete assistant: speech input/output and Android action execution are not present. Conversation history is persisted locally in SQLite and restored when the floating chat opens. Explicitly saved memories remain user-managed; they are added to Gemini requests only when the separate opt-in setting is enabled. Device actions remain outside the provider response contract and must later use a separate allowlisted executor.
 
 ## Live2D runtime evaluation
 
@@ -53,7 +53,7 @@ See [docs/M2_LIVE2D_RUNTIME_EVALUATION.md](docs/M2_LIVE2D_RUNTIME_EVALUATION.md)
 - On Android 13+, the app explains and requests notification permission before starting the service. If denied, the user must explicitly confirm continuing; Android may show the service only in its system task manager rather than the notification drawer.
 - The foreground-service notification is intentionally visible and includes an explicit stop action.
 - On Android 14+ (API 34+), the service passes `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` when promoting itself, matching the manifest's `specialUse` declaration and subtype property. This declaration does not bypass Android's foreground-service start restrictions.
-- The app requests INTERNET only for the user-initiated Gemini text request; cleartext traffic remains disabled.
+- The app requests INTERNET only for user-initiated Gemini text requests; cleartext traffic remains disabled.
 - The Gemini API key is entered by the user and encrypted at rest with Android Keystore AES-GCM. It is not bundled in the APK or repository. Rooted/instrumented devices can still expose a key while it is in use; restrict it with the provider's key controls.
 - The app does not request microphone permission or collect audio in this milestone.
 - Robolectric's runtime Android framework jars use the documented `robolectric.dependency.repo.url` override and the Google Cloud Storage Maven Central mirror; this is separate from Gradle's normal dependency repositories and avoids the direct Maven Central fetch path that intermittently returned HTTP 429/IO failures in CI.
@@ -89,7 +89,7 @@ The first invocation requires network access to download the pinned Gradle 8.9 b
 
 ## Automated tests
 
-JVM unit tests cover the overlay tap/double-tap policy, display-bound and system-inset position clamping, explicit foreground-service start/stop and sticky-restart policy, character presentation mapping, provider directive allowlists, Gemini request-size/history bounds, conversation CRUD, and migration of a version 1 plaintext database to encrypted version 2 content. They also cover foreground-promotion-before-consent ordering, service-consent persistence, and privacy-safe diagnostic event/recovery snapshots. The migration test verifies that titles, message text, and memories are not stored as readable plaintext and remain readable after reopening with the same test key. The Android Keystore implementation, live Gemini requests, and overlay interactions still require device-level validation.
+JVM unit tests cover the overlay tap/double-tap policy, display-bound and system-inset position clamping, explicit foreground-service start/stop and sticky-restart policy, character presentation mapping, provider directive allowlists, Gemini request-size/history bounds, SSE event parsing and stream byte/line limits, conversation CRUD, and migration of a version 1 plaintext database to encrypted version 2 content. They also cover foreground-promotion-before-consent ordering, service-consent persistence, fail-closed consent reads, best-effort diagnostic writes, and privacy-safe diagnostic event/recovery snapshots. The migration test verifies that titles, message text, and memories are not stored as readable plaintext and remain readable after reopening with the same test key. The Android Keystore implementation, live Gemini requests, and overlay interactions still require device-level validation.
 
 ## Device validation still required
 

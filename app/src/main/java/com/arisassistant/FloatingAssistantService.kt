@@ -1,5 +1,9 @@
 package com.arisassistant
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
+
 import com.arisassistant.ai.AssistantRequest
 import com.arisassistant.ai.ConversationRole
 import com.arisassistant.ai.ConversationTurn
@@ -100,6 +104,7 @@ class FloatingAssistantService : Service() {
     private var expanded = false
     private var currentExpression = "기본표정"
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var activeReplyJob: Job? = null
     private val chatHistory = mutableListOf<ConversationTurn>()
 
     private var downWindowX = 0
@@ -660,6 +665,7 @@ class FloatingAssistantService : Service() {
         val clearHistory = Button(this).apply {
             text = "현재 대화 비우기"
             setOnClickListener {
+                activeReplyJob?.cancel()
                 conversationGeneration += 1
                 conversationStore.clearConversation(activeConversationId)
                 chatHistory.clear()
@@ -669,6 +675,8 @@ class FloatingAssistantService : Service() {
         val newConversation = Button(this).apply {
             text = "새 대화"
             setOnClickListener {
+                activeReplyJob?.cancel()
+                conversationGeneration += 1
                 activeConversationId = conversationStore.createConversation()
                 chatHistory.clear()
                 output.text = "새 대화를 시작했어요."
@@ -705,6 +713,13 @@ class FloatingAssistantService : Service() {
             text = "닫기"
             setOnClickListener { closeChat() }
         }
+        val cancel = Button(this).apply {
+            text = "응답 중지"
+            isAllCaps = false
+            isEnabled = false
+            visibility = View.GONE
+            setOnClickListener { activeReplyJob?.cancel() }
+        }
         val send = Button(this).apply {
             text = "보내기"
         }
@@ -721,11 +736,12 @@ class FloatingAssistantService : Service() {
                 output.text = "로컬 표정 테스트: $currentExpression"
                 updateAvatarPresentation()
             } else {
-                sendGeminiMessage(message, output, send)
+                sendGeminiMessage(message, output, outputScroll, send, cancel)
             }
             input.text.clear()
         }
         chatActions.addView(close)
+        chatActions.addView(cancel)
         chatActions.addView(send)
 
         panel.addView(heading)
@@ -770,7 +786,13 @@ class FloatingAssistantService : Service() {
         }
     }
 
-    private fun sendGeminiMessage(message: String, output: TextView, sendButton: Button) {
+    private fun sendGeminiMessage(
+        message: String,
+        output: TextView,
+        outputScroll: ScrollView,
+        sendButton: Button,
+        cancelButton: Button
+    ) {
         val keyStore = GeminiApiKeyStore(this)
         if (!keyStore.hasSavedKey()) {
             output.text = "Gemini API 키가 없어요. 앱 홈 화면의 Gemini API 키 설정에서 먼저 등록해 주세요."
@@ -802,24 +824,46 @@ class FloatingAssistantService : Service() {
             return
         }
 
+        activeReplyJob?.cancel()
         chatHistory.add(userTurn)
         sendButton.isEnabled = false
+        cancelButton.isEnabled = true
+        cancelButton.visibility = View.VISIBLE
         output.text = renderChatHistory() + "\n\n아리스가 답변을 준비하고 있어요..."
 
-        serviceScope.launch {
+        var launchedJob: Job? = null
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+            val streamedText = StringBuilder()
             try {
-                val response = GeminiProvider(keyStore).generateReply(request)
+                GeminiProvider(keyStore).streamReply(request).collect { chunk ->
+                    if (requestGeneration != conversationGeneration) {
+                        throw CancellationException("Conversation changed while a reply was streaming.")
+                    }
+                    streamedText.append(chunk)
+                    output.text = renderChatHistory() + "\n\n아리스: " + streamedText.toString()
+                    outputScroll.post { outputScroll.fullScroll(View.FOCUS_DOWN) }
+                }
+
                 if (requestGeneration != conversationGeneration) {
                     conversationStore.deleteMessage(storedUserMessage.id)
                     return@launch
                 }
-                val assistantTurn = ConversationTurn(ConversationRole.ASSISTANT, response.message)
+
+                val responseText = streamedText.toString().trim()
+                if (responseText.isBlank()) {
+                    throw GeminiProviderException(
+                        statusCode = null,
+                        userMessage = "Gemini가 답변을 반환하지 않았어요. 다시 시도해 주세요."
+                    )
+                }
+
+                val assistantTurn = ConversationTurn(ConversationRole.ASSISTANT, responseText)
                 var persistenceWarning = false
                 try {
                     conversationStore.appendMessage(
                         requestConversationId,
                         ConversationRole.ASSISTANT,
-                        response.message
+                        responseText
                     )
                 } catch (_: Exception) {
                     persistenceWarning = true
@@ -831,9 +875,13 @@ class FloatingAssistantService : Service() {
                     if (persistenceWarning) {
                         output.append("\n\n답변은 받았지만 기기에 저장하지 못했어요.")
                     }
+                    outputScroll.post { outputScroll.fullScroll(View.FOCUS_DOWN) }
                 }
             } catch (cancelled: CancellationException) {
-                removeFailedUserTurn(userTurn, storedUserMessage.id, requestConversationId)
+                // The user message is already persisted; keep it when generation is cancelled.
+                if (activeConversationId == requestConversationId && requestGeneration == conversationGeneration) {
+                    output.text = renderChatHistory() + "\n\n응답을 중지했어요."
+                }
                 throw cancelled
             } catch (error: GeminiProviderException) {
                 removeFailedUserTurn(userTurn, storedUserMessage.id, requestConversationId)
@@ -847,8 +895,14 @@ class FloatingAssistantService : Service() {
                 }
             } finally {
                 sendButton.isEnabled = true
+                cancelButton.isEnabled = false
+                cancelButton.visibility = View.GONE
+                if (activeReplyJob === launchedJob) activeReplyJob = null
             }
         }
+        launchedJob = job
+        activeReplyJob = job
+        job.start()
     }
 
     private fun removeFailedUserTurn(
@@ -904,6 +958,7 @@ class FloatingAssistantService : Service() {
     }
 
     private fun closeChat() {
+        activeReplyJob?.cancel()
         val panel = chatPanel ?: return
         try {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
