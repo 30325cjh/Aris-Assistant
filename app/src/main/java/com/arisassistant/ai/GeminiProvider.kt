@@ -1,5 +1,14 @@
 package com.arisassistant.ai
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import java.io.BufferedInputStream
+import java.util.concurrent.atomic.AtomicReference
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -25,6 +34,41 @@ internal class GeminiProvider(
         withContext(Dispatchers.IO) {
             runInterruptible { generateReplyBlocking(request.normalizedForGemini()) }
         }
+
+    /**
+     * Uses Gemini's REST SSE endpoint. The connection is disconnected when
+     * the collector cancels, including when the chat panel is closed.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun streamReply(request: AssistantRequest): Flow<String> = callbackFlow {
+        val connectionRef = AtomicReference<HttpURLConnection?>(null)
+        val worker = launch(Dispatchers.IO) {
+            try {
+                runInterruptible {
+                    streamReplyBlocking(request.normalizedForGemini(), connectionRef) { chunk ->
+                        trySend(chunk).getOrThrow()
+                    }
+                }
+                close()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: GeminiProviderException) {
+                close(error)
+            } catch (_: Exception) {
+                close(
+                    GeminiProviderException(
+                        statusCode = null,
+                        userMessage = "Gemini 응답을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
+                    )
+                )
+            }
+        }
+
+        awaitClose {
+            worker.cancel()
+            connectionRef.getAndSet(null)?.disconnect()
+        }
+    }
 
     private fun generateReplyBlocking(request: AssistantRequest): AssistantResponse {
         val apiKey = apiKeyStore.read()
@@ -87,6 +131,66 @@ internal class GeminiProvider(
                 userMessage = "Gemini 응답을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
             )
         } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun streamReplyBlocking(
+        request: AssistantRequest,
+        connectionRef: AtomicReference<HttpURLConnection?>,
+        onTextChunk: (String) -> Unit
+    ) {
+        val apiKey = apiKeyStore.read()
+            ?: throw GeminiProviderException(
+                statusCode = null,
+                userMessage = "Gemini API 키가 등록되지 않았어요. 앱에서 API 키를 먼저 설정해 주세요."
+            )
+
+        val connection = (
+            URL("$BASE_URL/$modelName:streamGenerateContent?alt=sse").openConnection()
+                as HttpURLConnection
+        )
+        connectionRef.set(connection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.useCaches = false
+            connection.instanceFollowRedirects = false
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Accept", "text/event-stream")
+            connection.setRequestProperty("x-goog-api-key", apiKey)
+
+            val payload = buildRequestBody(request).toString().toByteArray(StandardCharsets.UTF_8)
+            connection.outputStream.use { output -> output.write(payload) }
+
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                connection.errorStream?.use { it.readUtf8Limited(MAX_RESPONSE_BYTES) }
+                throw GeminiProviderException(
+                    statusCode = status,
+                    userMessage = messageForHttpStatus(status)
+                )
+            }
+
+            connection.inputStream.use { stream ->
+                BufferedInputStream(stream).readGeminiSse(onText = onTextChunk)
+            }
+        } catch (error: GeminiProviderException) {
+            throw error
+        } catch (_: IOException) {
+            throw GeminiProviderException(
+                statusCode = null,
+                userMessage = "네트워크 연결을 확인한 뒤 다시 시도해 주세요."
+            )
+        } catch (_: Exception) {
+            throw GeminiProviderException(
+                statusCode = null,
+                userMessage = "Gemini 응답을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
+            )
+        } finally {
+            connectionRef.compareAndSet(connection, null)
             connection.disconnect()
         }
     }
