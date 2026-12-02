@@ -41,8 +41,8 @@ internal data class AssistantResponse(
 )
 
 /**
- * Implementations may be Gemini or another provider. This interface does not
- * prescribe transport, key storage, streaming, or persistence.
+ * Implementations may be Gemini or another provider. Transport and credential
+ * storage remain provider-specific; Android device actions stay outside this contract.
  */
 internal interface AssistantProvider {
     val providerId: String
