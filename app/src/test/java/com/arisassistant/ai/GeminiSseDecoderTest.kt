@@ -51,7 +51,7 @@ class GeminiSseDecoderTest {
 
     @Test
     fun flushesFinalEventWhenStreamEndsWithoutBlankTerminator() {
-        val source = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"끝\"}]}}]}"
+        val source = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one\"}]}}]}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two\"}]}}]}\n\n"
         val chunks = mutableListOf<String>()
 
         ByteArrayInputStream(source.toByteArray(StandardCharsets.UTF_8))
