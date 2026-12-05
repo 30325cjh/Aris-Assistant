@@ -76,8 +76,7 @@ class GeminiSseDecoderTest {
     fun acceptsLfAndCrLfWithoutCreatingEmptyEvents() {
         val first = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one\"}]}}]}"
         val second = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two\"}]}}]}"
-        // A blank line terminates the first event. The second event is
-        // intentionally flushed at EOF, so both SSE dispatch paths are covered.
+        // The blank line terminates event one; event two is dispatched at EOF.
         val source = "$first\r\n\r\n$second\n"
         val chunks = mutableListOf<String>()
 
