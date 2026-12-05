@@ -64,9 +64,10 @@ internal class GeminiSseTextDecoder {
 }
 
 /**
- * Reads an SSE stream with strict total-byte and per-line limits. The caller
- * should wrap network streams in BufferedInputStream to avoid single-byte
- * socket reads.
+ * Reads an SSE stream with strict total-byte and per-line limits. Supports
+ * LF, CRLF, and CR line endings as well as the optional UTF-8 BOM at stream start.
+ * The caller should wrap network streams in BufferedInputStream to avoid
+ * single-byte socket reads.
  */
 internal fun InputStream.readGeminiSse(
     maxBytes: Int = MAX_GEMINI_STREAM_BYTES,
@@ -79,12 +80,17 @@ internal fun InputStream.readGeminiSse(
     val decoder = GeminiSseTextDecoder()
     val lineBuffer = ByteArrayOutputStream()
     var totalBytes = 0
+    var firstLine = true
+    var skipLfAfterCr = false
 
     fun dispatchLine() {
         val bytes = lineBuffer.toByteArray()
-        val length = if (bytes.lastOrNull()?.toInt() == 13) bytes.size - 1 else bytes.size
-        val line = String(bytes, 0, length, StandardCharsets.UTF_8)
+        var line = String(bytes, StandardCharsets.UTF_8)
         lineBuffer.reset()
+        if (firstLine) {
+            firstLine = false
+            if (line.startsWith('\uFEFF')) line = line.substring(1)
+        }
         decoder.acceptLine(line)?.let(onText)
     }
 
@@ -95,13 +101,24 @@ internal fun InputStream.readGeminiSse(
         if (totalBytes > maxBytes) {
             throw IOException("Gemini SSE response exceeded the allowed size.")
         }
-        if (next == 10) {
-            dispatchLine()
-        } else {
-            if (lineBuffer.size() >= maxLineBytes) {
-                throw IOException("Gemini SSE line exceeded the allowed size.")
+
+        if (skipLfAfterCr) {
+            skipLfAfterCr = false
+            if (next == 10) continue
+        }
+
+        when (next) {
+            13 -> {
+                dispatchLine()
+                skipLfAfterCr = true
             }
-            lineBuffer.write(next)
+            10 -> dispatchLine()
+            else -> {
+                if (lineBuffer.size() >= maxLineBytes) {
+                    throw IOException("Gemini SSE line exceeded the allowed size.")
+                }
+                lineBuffer.write(next)
+            }
         }
     }
 

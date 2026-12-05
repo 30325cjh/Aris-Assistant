@@ -60,6 +60,32 @@ class GeminiSseDecoderTest {
         assertEquals(listOf("끝"), chunks)
     }
 
+    @Test
+    fun acceptsCrOnlyLineEndingsAndOptionalUtf8Bom() {
+        val event = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"CR\"}]}}]}"
+        val source = "\uFEFF$event\r\rdata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"LF\"}]}}]}\r"
+        val chunks = mutableListOf<String>()
+
+        ByteArrayInputStream(source.toByteArray(StandardCharsets.UTF_8))
+            .readGeminiSse { chunks += it }
+
+        assertEquals(listOf("CR", "LF"), chunks)
+    }
+
+    @Test
+    fun acceptsLfAndCrLfWithoutCreatingEmptyEvents() {
+        val first = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"one\"}]}}]}"
+        val second = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"two\"}]}}]}"
+        // The blank line terminates event one; event two is dispatched at EOF.
+        val source = "$first\r\n\r\n$second\n"
+        val chunks = mutableListOf<String>()
+
+        ByteArrayInputStream(source.toByteArray(StandardCharsets.UTF_8))
+            .readGeminiSse { chunks += it }
+
+        assertEquals(listOf("one", "two"), chunks)
+    }
+
     @Test(expected = IOException::class)
     fun rejectsOversizedSseLine() {
         ByteArrayInputStream("data: 123456789".toByteArray(StandardCharsets.UTF_8))
