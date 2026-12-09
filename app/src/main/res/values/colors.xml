@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aris_navy_950">#071426</color>
+    <color name="aris_navy_900">#0B1E36</color>
+    <color name="aris_blue_panel">#102B4B</color>
+    <color name="aris_cyan">#72E5F5</color>
+    <color name="aris_text_primary">#EAF7FF</color>
+    <color name="aris_text_muted">#A8C1D8</color>
+</resources>

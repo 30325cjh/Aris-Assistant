@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Original Millennium-inspired palette; no game artwork or trademarks are bundled. -->
+    <style name="ArisTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/aris_navy_950</item>
+        <item name="android:statusBarColor">@color/aris_navy_950</item>
+        <item name="android:navigationBarColor">@color/aris_navy_950</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">@color/aris_cyan</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
