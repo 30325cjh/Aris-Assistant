@@ -356,7 +356,21 @@ class FloatingAssistantService : Service() {
 
         val renderer = PlaceholderCharacterRenderer(this)
         renderer.render(currentCharacterPresentation())
-        val avatar = renderer.view
+        val avatar = renderer.view.apply {
+            // Window overlays do not inherit a useful click action automatically.
+            // Keep the touch gesture detector for tap/double-tap/drag, but expose
+            // a single accessibility click for TalkBack and switch users.
+            setOnClickListener {
+                if (!hasOverlayPermission()) return@setOnClickListener
+                if (chatPanel != null) {
+                    closeChat()
+                } else if (expanded) {
+                    toggleChat()
+                } else {
+                    expandCharacter()
+                }
+            }
+        }
         val params = WindowManager.LayoutParams(
             dp(76),
             dp(60),

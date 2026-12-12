@@ -53,6 +53,11 @@ internal class PlaceholderCharacterRenderer(
         gravity = Gravity.CENTER
         setTextColor(Color.WHITE)
         elevation = dp(10).toFloat()
+        // A semantic click is wired by FloatingAssistantService. The view is
+        // also focusable so accessibility services can reach the overlay.
+        isClickable = true
+        isFocusable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
     override val view: View
