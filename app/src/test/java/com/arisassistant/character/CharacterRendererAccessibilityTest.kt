@@ -15,6 +15,7 @@ class CharacterRendererAccessibilityTest {
     @Test
     fun placeholderExposesAReachableSemanticControl() {
         val renderer = PlaceholderCharacterRenderer(RuntimeEnvironment.getApplication())
+        renderer.render(characterPresentationFor(expanded = false, expressionLabel = "기본표정"))
         val view = renderer.view
 
         assertTrue(view.isClickable)
