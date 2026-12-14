@@ -39,6 +39,19 @@ internal fun promoteForegroundBeforeConsent(
 }
 
 /**
+ * Sticky service restarts must settle Android's foreground-start deadline
+ * before reading persisted user consent. A failed promotion prevents the
+ * preference read and is handled by the service's normal fail-closed path.
+ */
+internal fun promoteBeforeStickyConsentRead(
+    promoteForeground: () -> Unit,
+    readConsent: () -> Boolean
+): Boolean {
+    promoteForeground()
+    return readConsent()
+}
+
+/**
  * Android 14 (API 34) requires the foreground-service type to be supplied
  * when promoting a service. Aris declares specialUse in its manifest.
  */
