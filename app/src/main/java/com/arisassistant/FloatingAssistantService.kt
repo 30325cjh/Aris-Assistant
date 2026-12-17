@@ -125,30 +125,27 @@ class FloatingAssistantService : Service() {
         // read so storage latency cannot consume that deadline. Explicit
         // stop/unknown commands do not need a consent read at all.
         val action = intent?.action
-        val userEnabled = if (action == null) {
-            try {
-                promoteBeforeStickyConsentRead(
-                    promoteForeground = {
-                        if (!foregroundStarted) {
-                            promoteToForeground()
-                            foregroundStarted = true
-                        }
-                    },
-                    readConsent = { consentStore.isEnabled() }
-                )
-            } catch (_: SecurityException) {
-                diagnostics.record(FloatingServiceDiagnosticEvent.FOREGROUND_START_FAILED)
-                markStickyRecoveryFailed()
-                disableAndStop(startId)
-                return START_NOT_STICKY
-            } catch (_: IllegalStateException) {
-                diagnostics.record(FloatingServiceDiagnosticEvent.FOREGROUND_START_FAILED)
-                markStickyRecoveryFailed()
-                disableAndStop(startId)
-                return START_NOT_STICKY
-            }
-        } else {
-            false
+        val userEnabled = try {
+            readConsentForStickyRestart(
+                action = action,
+                promoteForeground = {
+                    if (!foregroundStarted) {
+                        promoteToForeground()
+                        foregroundStarted = true
+                    }
+                },
+                readConsent = { consentStore.isEnabled() }
+            )
+        } catch (_: SecurityException) {
+            diagnostics.record(FloatingServiceDiagnosticEvent.FOREGROUND_START_FAILED)
+            markStickyRecoveryFailed()
+            disableAndStop(startId)
+            return START_NOT_STICKY
+        } catch (_: IllegalStateException) {
+            diagnostics.record(FloatingServiceDiagnosticEvent.FOREGROUND_START_FAILED)
+            markStickyRecoveryFailed()
+            disableAndStop(startId)
+            return START_NOT_STICKY
         }
         val decision = resolveFloatingServiceStartDecision(
             action = action,
