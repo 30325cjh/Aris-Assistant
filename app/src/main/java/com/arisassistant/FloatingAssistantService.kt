@@ -120,9 +120,35 @@ class FloatingAssistantService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val userEnabled = consentStore.isEnabled()
+        // A null-intent sticky restart is still subject to Android's
+        // foreground-start deadline. Promote before the synchronous consent
+        // read so storage latency cannot consume that deadline. Explicit
+        // stop/unknown commands do not need a consent read at all.
+        val action = intent?.action
+        val userEnabled = try {
+            readConsentForStickyRestart(
+                action = action,
+                promoteForeground = {
+                    if (!foregroundStarted) {
+                        promoteToForeground()
+                        foregroundStarted = true
+                    }
+                },
+                readConsent = { consentStore.isEnabled() }
+            )
+        } catch (_: SecurityException) {
+            diagnostics.record(FloatingServiceDiagnosticEvent.FOREGROUND_START_FAILED)
+            markStickyRecoveryFailed()
+            disableAndStop(startId)
+            return START_NOT_STICKY
+        } catch (_: IllegalStateException) {
+            diagnostics.record(FloatingServiceDiagnosticEvent.FOREGROUND_START_FAILED)
+            markStickyRecoveryFailed()
+            disableAndStop(startId)
+            return START_NOT_STICKY
+        }
         val decision = resolveFloatingServiceStartDecision(
-            action = intent?.action,
+            action = action,
             startAction = ACTION_START,
             stopAction = ACTION_STOP,
             userEnabled = userEnabled

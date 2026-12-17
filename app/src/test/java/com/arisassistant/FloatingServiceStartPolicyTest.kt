@@ -121,6 +121,76 @@ class FloatingServiceStartPolicyTest {
     }
 
 
+
+    @Test
+    fun explicitStartDoesNotReadPersistedConsent() {
+        var promoted = false
+        var consentRead = false
+
+        val enabled = readConsentForStickyRestart(
+            action = startAction,
+            promoteForeground = { promoted = true },
+            readConsent = { consentRead = true; true }
+        )
+
+        assertFalse(enabled)
+        assertFalse(promoted)
+        assertFalse(consentRead)
+    }
+
+    @Test
+    fun stopAndUnknownCommandsDoNotReadPersistedConsent() {
+        listOf(stopAction, "com.arisassistant.action.UNKNOWN").forEach { action ->
+            var promoted = false
+            var consentRead = false
+
+            val enabled = readConsentForStickyRestart(
+                action = action,
+                promoteForeground = { promoted = true },
+                readConsent = { consentRead = true; true }
+            )
+
+            assertFalse(enabled)
+            assertFalse(promoted)
+            assertFalse(consentRead)
+        }
+    }
+
+    @Test
+    fun stickyRestartPromotesBeforeReadingPersistedConsent() {
+        val events = mutableListOf<String>()
+
+        val enabled = promoteBeforeStickyConsentRead(
+            promoteForeground = { events += "foreground" },
+            readConsent = {
+                events += "consent-read"
+                true
+            }
+        )
+
+        assertTrue(enabled)
+        assertEquals(listOf("foreground", "consent-read"), events)
+    }
+
+    @Test
+    fun failedStickyPromotionPreventsConsentRead() {
+        var consentWasRead = false
+
+        try {
+            promoteBeforeStickyConsentRead(
+                promoteForeground = { throw IllegalStateException("promotion failed") },
+                readConsent = {
+                    consentWasRead = true
+                    true
+                }
+            )
+        } catch (_: IllegalStateException) {
+            // The service handles foreground promotion failure and stops.
+        }
+
+        assertFalse(consentWasRead)
+    }
+
     @Test
     fun specialUseForegroundTypeIsPassedOnAndroid14AndLaterOnly() {
         assertFalse(shouldPassSpecialUseForegroundServiceType(26))
