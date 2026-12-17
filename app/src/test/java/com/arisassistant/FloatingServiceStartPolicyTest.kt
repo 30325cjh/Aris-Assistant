@@ -123,6 +123,40 @@ class FloatingServiceStartPolicyTest {
 
 
     @Test
+    fun explicitStartDoesNotReadPersistedConsent() {
+        var promoted = false
+        var consentRead = false
+
+        val enabled = readConsentForStickyRestart(
+            action = startAction,
+            promoteForeground = { promoted = true },
+            readConsent = { consentRead = true; true }
+        )
+
+        assertFalse(enabled)
+        assertFalse(promoted)
+        assertFalse(consentRead)
+    }
+
+    @Test
+    fun stopAndUnknownCommandsDoNotReadPersistedConsent() {
+        listOf(stopAction, "com.arisassistant.action.UNKNOWN").forEach { action ->
+            var promoted = false
+            var consentRead = false
+
+            val enabled = readConsentForStickyRestart(
+                action = action,
+                promoteForeground = { promoted = true },
+                readConsent = { consentRead = true; true }
+            )
+
+            assertFalse(enabled)
+            assertFalse(promoted)
+            assertFalse(consentRead)
+        }
+    }
+
+    @Test
     fun stickyRestartPromotesBeforeReadingPersistedConsent() {
         val events = mutableListOf<String>()
 
