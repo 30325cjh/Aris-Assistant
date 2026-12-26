@@ -126,8 +126,8 @@ class FloatingAssistantService : Service() {
             setPadding(0, dp(4), 0, dp(8))
         }
         val input = EditText(this).apply {
-            hint = "예: 웃는거, 놀란거, 무표정"
-            singleLine = true
+            this.hint = "예: 웃는거, 놀란거, 무표정"
+            setSingleLine(true)
             textSize = 14f
         }
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
