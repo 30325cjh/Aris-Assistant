@@ -1,11 +1,13 @@
 package com.arisassistant
 
 import android.app.*
+import android.app.AppOpsManager
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
@@ -18,6 +20,18 @@ class FloatingAssistantService : Service() {
     private var avatarParams: WindowManager.LayoutParams? = null
     private var chatParams: WindowManager.LayoutParams? = null
     private val channelId = "aris_assistant"
+    private var appOpsManager: AppOpsManager? = null
+    private val overlayPermissionListener = AppOpsManager.OnOpChangedListener { op, _ ->
+        if (op == AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW && !Settings.canDrawOverlays(this)) {
+            closeChat()
+            stopSelf()
+        }
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.arisassistant.action.STOP_OVERLAY"
+        private const val NOTIFICATION_ID = 1
+    }
     private var currentExpression = "기본표정"
     private var scale = 1f
     private var lastX = 0
@@ -31,12 +45,53 @@ class FloatingAssistantService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(channelId, "Aris Assistant", NotificationManager.IMPORTANCE_LOW))
         }
-        val notification = if (Build.VERSION.SDK_INT >= 26)
-            Notification.Builder(this, channelId).setContentTitle("Aris Assistant 실행 중").setContentText("플로팅 어시스턴트를 표시하고 있어요.").setSmallIcon(android.R.drawable.ic_dialog_info).build()
-        else Notification.Builder(this).setContentTitle("Aris Assistant 실행 중").setSmallIcon(android.R.drawable.ic_dialog_info).build()
-        startForeground(1, notification)
+        val stopIntent = Intent(this, FloatingAssistantService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this, 2, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(this, channelId)
+            .setContentTitle("Aris Assistant 실행 중")
+            .setContentText("화면 위 캐릭터 도우미가 실행 중이에요.")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                    "종료",
+                    stopPendingIntent
+                ).build()
+            )
+            .build()
+        startForeground(NOTIFICATION_ID, notification)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        watchOverlayPermission()
         showAvatar()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (avatarView == null) showAvatar()
+        return START_NOT_STICKY
+    }
+
+    private fun watchOverlayPermission() {
+        val manager = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+        manager.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, overlayPermissionListener)
+        appOpsManager = manager
     }
 
     private fun overlayType(): Int =
@@ -196,9 +251,13 @@ class FloatingAssistantService : Service() {
     }
 
     override fun onDestroy() {
+        appOpsManager?.stopWatchingMode(overlayPermissionListener)
+        appOpsManager = null
         closeChat()
         avatarView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         avatarView = null
+        windowManager = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
