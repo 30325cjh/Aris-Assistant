@@ -140,6 +140,11 @@ class FloatingAssistantService : Service() {
             }
         })
         avatar.setOnTouchListener { view, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                // Reset before GestureDetector handles this down; it may identify
+                // the second tap during this same event.
+                doubleTapDetected = false
+            }
             gestureDetector.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -149,7 +154,6 @@ class FloatingAssistantService : Service() {
                     downRawY = event.rawY
                     dragging = false
                     draggedThisGesture = false
-                    doubleTapDetected = false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
