@@ -33,11 +33,15 @@ class FloatingAssistantService : Service() {
         private const val NOTIFICATION_ID = 1
     }
     private var currentExpression = "기본표정"
-    private var scale = 1f
-    private var lastX = 0
-    private var lastY = 0
-    private var startRawX = 0f
-    private var startRawY = 0f
+    private var expanded = false
+    private val positionPrefs by lazy { getSharedPreferences("aris_overlay", MODE_PRIVATE) }
+    private var downX = 0
+    private var downY = 0
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var dragging = false
+    private var draggedThisGesture = false
+    private var doubleTapDetected = false
 
     override fun onCreate() {
         super.onCreate()
@@ -116,41 +120,109 @@ class FloatingAssistantService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = dp(18); y = dp(180)
+            x = positionPrefs.getInt("x", dp(18)); y = positionPrefs.getInt("y", dp(180))
         }
         avatarParams = params
-
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!Settings.canDrawOverlays(this@FloatingAssistantService)) return true
+                if (resolveSingleTapAction(expanded, chatPanel != null) == OverlayGestureAction.EXPAND) {
+                    expandCharacter()
+                }
+                return true
+            }
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                toggleChat()
+                doubleTapDetected = true
                 return true
             }
         })
-        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                scale = (scale * detector.scaleFactor).coerceIn(0.65f, 2.2f)
-                avatar.scaleX = scale
-                avatar.scaleY = scale
-                return true
-            }
-        })
-        avatar.setOnTouchListener { _, event ->
+        avatar.setOnTouchListener { view, event ->
             gestureDetector.onTouchEvent(event)
-            scaleDetector.onTouchEvent(event)
-            if (event.action == MotionEvent.ACTION_DOWN) {
-                lastX = params.x
-                lastY = params.y
-                startRawX = event.rawX
-                startRawY = event.rawY
-            } else if (event.action == MotionEvent.ACTION_MOVE && event.pointerCount == 1 && !scaleDetector.isInProgress) {
-                params.x = (lastX + startRawX - event.rawX).toInt().coerceAtLeast(0)
-                params.y = (lastY + event.rawY - startRawY).toInt().coerceAtLeast(0)
-                try { windowManager?.updateViewLayout(avatar, params) } catch (_: Exception) {}
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = params.x
+                    downY = params.y
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    dragging = false
+                    draggedThisGesture = false
+                    doubleTapDetected = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!dragging && (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop)) {
+                        dragging = true
+                        draggedThisGesture = true
+                    }
+                    if (dragging && event.pointerCount == 1) {
+                        val metrics = resources.displayMetrics
+                        val position = clampOverlayPosition(
+                            x = downX - dx.toInt(),
+                            y = downY + dy.toInt(),
+                            screenWidth = metrics.widthPixels,
+                            screenHeight = metrics.heightPixels,
+                            windowWidth = params.width,
+                            windowHeight = params.height
+                        )
+                        params.x = position.x
+                        params.y = position.y
+                        try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) { stopSelf() }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val wasDragged = draggedThisGesture
+                    if (wasDragged) {
+                        positionPrefs.edit().putInt("x", params.x).putInt("y", params.y).apply()
+                    }
+                    val action = resolveDoubleTapCompletionAction(
+                        doubleTapDetected, wasDragged, expanded, chatPanel != null
+                    )
+                    doubleTapDetected = false
+                    dragging = false
+                    draggedThisGesture = false
+                    when (action) {
+                        OverlayGestureAction.EXPAND -> expandCharacter()
+                        OverlayGestureAction.OPEN_CHAT, OverlayGestureAction.CLOSE_CHAT -> toggleChat()
+                        OverlayGestureAction.NONE -> Unit
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (draggedThisGesture) {
+                        positionPrefs.edit().putInt("x", params.x).putInt("y", params.y).apply()
+                    }
+                    doubleTapDetected = false
+                    dragging = false
+                    draggedThisGesture = false
+                }
             }
             true
         }
         windowManager?.addView(avatar, params)
+    }
+
+    private fun expandCharacter() {
+        val avatar = avatarView ?: return
+        val params = avatarParams ?: return
+        if (expanded) return
+        expanded = true
+        params.width = dp(156)
+        params.height = dp(116)
+        avatar.text = "아리스\n캐릭터 준비 중"
+        avatar.setBackgroundColor(0xCC123B5D.toInt())
+        avatar.contentDescription = "Aris Assistant 확장 캐릭터. 두 번 눌러 채팅 열기"
+        try {
+            val metrics = resources.displayMetrics
+            val position = clampOverlayPosition(params.x, params.y, metrics.widthPixels, metrics.heightPixels, params.width, params.height)
+            params.x = position.x
+            params.y = position.y
+            windowManager?.updateViewLayout(avatar, params)
+        } catch (_: Exception) {
+            stopSelf()
+        }
     }
 
     private fun toggleChat() {
@@ -161,12 +233,12 @@ class FloatingAssistantService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundColor(0xF5FFFFFF.toInt())
+            setBackgroundColor(0xF5102944.toInt())
         }
         val heading = TextView(this).apply {
             text = "Aris Assistant 채팅"
             textSize = 18f
-            setTextColor(0xFF34265E.toInt())
+            setTextColor(0xFF58D9F2.toInt())
         }
         val hint = TextView(this).apply {
             text = "현재는 표정 명령 테스트 UI예요. 실제 3D 표정 연결은 다음 단계에서 진행해요."
