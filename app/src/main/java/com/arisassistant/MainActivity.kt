@@ -85,10 +85,12 @@ class MainActivity : Activity() {
         val permission = actionButton("오버레이 권한 설정") { openOverlaySettings() }
         val start = actionButton("플로팅 아리스 실행") { startOverlay() }
         val stop = actionButton("플로팅 아리스 종료") {
-            startService(Intent(this, FloatingAssistantService::class.java).apply {
-                action = FloatingAssistantService.ACTION_STOP
-            })
-            status.text = "종료 요청을 보냈습니다. 플로팅 창이 사라졌는지 확인해 주세요."
+            val stopped = stopService(Intent(this, FloatingAssistantService::class.java))
+            status.text = if (stopped) {
+                "종료 요청을 보냈습니다. 플로팅 창이 사라졌는지 확인해 주세요."
+            } else {
+                "실행 중인 플로팅 서비스가 확인되지 않습니다."
+            }
         }
         val note = TextView(this).apply {
             text = "캐릭터는 현재 렌더러 연결 전 플레이스홀더입니다. 실제 Live2D 모델이나 AI 연결이 완료된 상태는 아닙니다."
