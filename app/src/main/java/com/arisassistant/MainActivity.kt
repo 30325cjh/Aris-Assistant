@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.graphics.Color
 
@@ -25,9 +26,16 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingStartAfterNotificationPermission =
+            savedInstanceState?.getBoolean(STATE_PENDING_NOTIFICATION_START) ?: false
         buildScreen()
         refreshStatus()
         if (!Settings.canDrawOverlays(this)) showOverlayExplanation()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_PENDING_NOTIFICATION_START, pendingStartAfterNotificationPermission)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -79,6 +87,7 @@ class MainActivity : Activity() {
             textSize = 14f
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, 0)
+            contentDescription = "Overlay permission status"
         }
         statusPanel.addView(statusTitle)
         statusPanel.addView(status)
@@ -106,7 +115,21 @@ class MainActivity : Activity() {
         root.addView(start)
         root.addView(stop)
         root.addView(note)
-        setContentView(root)
+
+        // Keep every permission/control action reachable on compact phones and in
+        // landscape; a plain vertical LinearLayout can otherwise clip the stop action.
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(navy)
+            addView(
+                root,
+                ScrollView.LayoutParams(
+                    ScrollView.LayoutParams.MATCH_PARENT,
+                    ScrollView.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        setContentView(scroll)
     }
 
     private fun actionButton(label: String, action: () -> Unit): Button =
@@ -116,13 +139,13 @@ class MainActivity : Activity() {
             setBackgroundColor(cyan)
             textSize = 14f
             isAllCaps = false
+            contentDescription = label
             setOnClickListener { action() }
-            val margin = (dp(8))
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = margin
+                topMargin = dp(8)
             }
             layoutParams = params
         }
@@ -205,5 +228,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_NOTIFICATIONS = 4101
+        private const val STATE_PENDING_NOTIFICATION_START = "pending_notification_start"
     }
 }
